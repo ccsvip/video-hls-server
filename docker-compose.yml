@@ -12,7 +12,7 @@ services:
     restart: unless-stopped
 
   api:
-    build: .
+    build: ./backend
     env_file: .env
     environment:
       REDIS_URL: redis://redis:6379/0
@@ -32,7 +32,7 @@ services:
     restart: unless-stopped
 
   worker:
-    build: .
+    build: ./backend
     command: ["arq", "app.worker.WorkerSettings"]
     env_file: .env
     environment:
@@ -43,6 +43,20 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    environment:
+      # 运行时注入 API 基址，改 .env 后重启容器即可，无需重建镜像
+      API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      - api
     restart: unless-stopped
 
 volumes:

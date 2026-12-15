@@ -1,4 +1,4 @@
-"""StreamForge：上传视频 -> HLS (m3u8) 视频流服务（RESTful API）。
+"""StreamForge 后端：上传视频 -> HLS (m3u8) 视频流服务（纯 RESTful API，前端独立部署）。
 
 异步流程：POST /api/v1/videos 上传落盘后立即 201 返回视频资源
 （status=pending），转码任务入 Redis 队列（arq worker 执行）；
@@ -11,7 +11,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -24,7 +25,14 @@ app = FastAPI(
     description="上传视频，异步转码切片，输出 HLS m3u8 视频流地址。RESTful API，文档见 /docs。",
     version="1.0.0",
 )
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+# 前后端分离：前端独立部署，跨域来源走 .env 的 CORS_ORIGINS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["Location"],
+)
 
 
 # ---------- 统一错误响应：{"error": {"code": ..., "message": ...}} ----------
@@ -52,7 +60,8 @@ def _public(video: dict, request: Request) -> dict:
     out = dict(video)
     out["m3u8_url"] = (f"{base}/streams/{video['id']}/index.m3u8"
                        if video["status"] == "ready" else None)
-    out["play_url"] = f"{base}/?v={video['id']}"
+    out["play_url"] = (f"{settings.frontend_base_url}/?v={video['id']}"
+                       if settings.frontend_base_url else None)
     return out
 
 
@@ -141,7 +150,8 @@ def get_stream(video_id: str, request: Request):
     base = settings.public_base_url or str(request.base_url).rstrip("/")
     return {"video_id": video_id, "status": "ready",
             "m3u8_url": f"{base}/streams/{video_id}/index.m3u8",
-            "play_url": f"{base}/?v={video_id}"}
+            "play_url": (f"{settings.frontend_base_url}/?v={video_id}"
+                         if settings.frontend_base_url else None)}
 
 
 @app.get("/api/v1/videos/{video_id}/events", tags=["videos"],
@@ -175,7 +185,3 @@ def delete_video(video_id: str):
     transcoder.cleanup(video_id)
     return Response(status_code=204)
 
-
-@app.get("/", include_in_schema=False)
-def index():
-    return FileResponse(STATIC_DIR / "index.html")

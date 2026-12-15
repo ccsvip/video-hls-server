@@ -30,6 +30,11 @@ class Settings:
     transcode_workers: int = _int("TRANSCODE_WORKERS", 2)
     # Redis：arq 任务队列 broker + 状态存储；留空则降级进程内线程池 + JSON
     redis_url: str = os.getenv("REDIS_URL", "")
+    # 前后端分离：允许跨域的前端来源（逗号分隔，* 表示全部）
+    cors_origins: list = [o.strip() for o in os.getenv(
+        "CORS_ORIGINS", "http://localhost:8080,http://localhost:5173").split(",") if o.strip()]
+    # 前端页面基址，用于拼 play_url；留空则 play_url 为空
+    frontend_base_url: str = os.getenv("FRONTEND_BASE_URL", "").rstrip("/")
 
     @property
     def uploads_dir(self) -> Path:
