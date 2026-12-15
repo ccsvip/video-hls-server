@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StreamForge · 视频转 HLS 流</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<style>
+:root{
+  --ink:#0b0f14; --panel:rgba(255,255,255,.06); --line:rgba(255,255,255,.12);
+  --text:#f2ede4; --muted:#9aa7b4; --accent:#f5b942; --accent-ink:#1a1206;
+  --ok:#3ddc97; --danger:#ff6b6b; --radius:20px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#1d2a38 0,var(--ink) 55%);
+  color:var(--text);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{max-width:1180px;margin:0 auto;padding:36px 24px 8px;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+.wordmark{font-family:Georgia,"Songti SC",serif;font-size:40px;font-weight:700;letter-spacing:.5px}
+.wordmark em{color:var(--accent);font-style:normal}
+.tagline{color:var(--muted);font-size:15px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+main{max-width:1180px;margin:0 auto;padding:20px 24px 64px;display:grid;gap:24px}
+.stage{display:grid;grid-template-columns:380px 1fr;gap:24px}
+@media(max-width:860px){.stage{grid-template-columns:1fr}.wordmark{font-size:32px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  padding:24px;backdrop-filter:blur(14px)}
+.card h2{margin:0 0 6px;font-family:Georgia,"Songti SC",serif;font-size:22px}
+.card p{color:var(--muted);margin:0 0 18px;line-height:1.6;font-size:14px}
+.drop{border:1.5px dashed rgba(245,185,66,.55);border-radius:16px;padding:34px 18px;text-align:center;
+  cursor:pointer;transition:background .2s,transform .2s}
+.drop:hover,.drop.over{background:rgba(245,185,66,.09);transform:translateY(-1px)}
+.drop strong{display:block;font-size:17px;margin-bottom:6px}
+.drop span{color:var(--muted);font-size:13px}
+button{background:var(--accent);color:var(--accent-ink);border:0;border-radius:12px;
+  padding:11px 20px;font-size:15px;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line);font-weight:500}
+button:disabled{opacity:.5;cursor:not-allowed}
+video{width:100%;aspect-ratio:16/9;background:#000;border-radius:14px;display:block}
+.now{margin-top:14px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.now .name{font-weight:600;word-break:break-all}
+.urlbox{display:flex;gap:8px;margin-top:12px}
+.urlbox input{flex:1;min-width:0;background:rgba(0,0,0,.35);border:1px solid var(--line);
+  border-radius:12px;color:var(--text);padding:11px 14px;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.vcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;
+  display:grid;gap:10px;transition:transform .2s,border-color .2s}
+.vcard:hover{transform:translateY(-3px);border-color:rgba(245,185,66,.45)}
+.vcard .name{font-weight:600;word-break:break-all;line-height:1.4}
+.meta{color:var(--muted);font-size:13px;display:flex;gap:12px;flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:7px;font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.dot.ready{background:var(--ok)} .dot.failed{background:var(--danger)}
+.dot.processing,.dot.pending{background:var(--accent);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.bar{height:6px;background:rgba(255,255,255,.1);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .6s}
+.actions{display:flex;gap:8px}
+.actions button{flex:1;padding:9px 10px;font-size:14px}
+.empty{color:var(--muted);text-align:center;padding:44px 0}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#16202b;
+  border:1px solid var(--line);color:var(--text);padding:12px 20px;border-radius:12px;
+  opacity:0;pointer-events:none;transition:opacity .25s;max-width:90vw}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <div class="wordmark">Stream<em>Forge</em></div>
+  <div class="tagline">上传视频，异步切片，拿到一条 m3u8 流地址。</div>
+  <div class="mono" id="health"></div>
+</header>
+<main>
+  <section class="stage">
+    <div class="card">
+      <h2>上传视频</h2>
+      <p>支持 mp4 / mkv / mov / webm 等格式。上传后后台异步转码切片，进度实时可见，完成后即可播放与分享流地址。</p>
+      <div class="drop" id="drop" role="button" tabindex="0" aria-label="选择或拖放视频文件上传">
+        <strong>拖放视频到这里</strong><span>或点击选择文件</span>
+      </div>
+      <input type="file" id="file" accept="video/*" hidden>
+      <p id="uploadState" style="margin-top:14px" aria-live="polite"></p>
+    </div>
+    <div class="card">
+      <h2>播放器</h2>
+      <p>HLS 自适应流播放（hls.js / Safari 原生）。</p>
+      <video id="player" controls playsinline></video>
+      <div class="now"><span class="name" id="nowName">尚未选择视频</span><span class="badge" id="nowBadge"></span></div>
+      <div class="urlbox">
+        <input id="m3u8" readonly placeholder="m3u8 地址将显示在这里" aria-label="m3u8 地址">
+        <button id="copyBtn" class="ghost">复制</button>
+      </div>
+    </div>
+  </section>
+  <section>
+    <div class="mono" style="margin-bottom:12px">Video Library</div>
+    <div class="grid" id="grid"></div>
+    <div class="empty" id="empty" hidden>还没有视频，先上传一个吧。</div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s);
+const STATUS={pending:"排队中",processing:"转码中",ready:"已就绪",failed:"失败"};
+let videos=[], currentId=new URLSearchParams(location.search).get("v");
+function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");
+  setTimeout(()=>t.classList.remove("show"),2600)}
+function fmtSize(b){if(!b)return"—";const u=["B","KB","MB","GB"];let i=0;
+  while(b>=1024&&i<3){b/=1024;i++}return b.toFixed(1)+" "+u[i]}
+function fmtDur(s){if(!s)return"—";s=Math.round(s);
+  return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
+async function api(path,opts){const r=await fetch(path,opts);
+  if(r.status===204)return null;
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(data?.error?.message||("请求失败 "+r.status));
+  return data}
+async function load(){
+  try{const h=await api("/healthz");
+    $("#health").textContent=h.redis?"Redis Queue · Online":"Local Mode · Online"}catch{}
+  const data=await api("/api/v1/videos?page=1&page_size=100");
+  videos=data.items; render();
+  const cur=videos.find(v=>v.id===currentId);
+  if(cur&&cur.status==="ready")play(cur,false);
+}
+function render(){
+  const grid=$("#grid");grid.innerHTML="";
+  $("#empty").hidden=videos.length>0;
+  for(const v of videos){
+    const el=document.createElement("article");el.className="vcard";
+    const pct=Math.round(v.progress||0);
+    el.innerHTML=`
+      <div class="name"></div>
+      <div class="meta"><span>${fmtSize(v.size_bytes)}</span><span>时长 ${fmtDur(v.duration_seconds)}</span>
+      <span>${new Date(v.created_at).toLocaleString()}</span></div>
+      <span class="badge"><span class="dot ${v.status}"></span>${STATUS[v.status]||v.status}
+      ${v.status==="processing"?" "+pct+"%":""}</span>
+      ${(v.status==="processing"||v.status==="pending")?`<div class="bar"><i style="width:${pct}%"></i></div>`:""}
+      ${v.error?`<div style="color:var(--danger);font-size:13px"></div>`:""}
+      <div class="actions">
+        <button data-act="play" ${v.status!=="ready"?"disabled":""}>播放</button>
+        <button data-act="copy" class="ghost" ${v.status!=="ready"?"disabled":""}>复制 m3u8</button>
+        <button data-act="del" class="ghost">删除</button>
+      </div>`;
+    el.querySelector(".name").textContent=v.filename;
+    if(v.error)el.querySelector(".vcard div[style]")?.remove;
+    el.querySelectorAll("button").forEach(b=>b.onclick=()=>act(b.dataset.act,v));
+    grid.appendChild(el);
+  }
+}
+async function act(kind,v){
+  if(kind==="play")play(v,true);
+  if(kind==="copy"){await navigator.clipboard.writeText(v.m3u8_url);toast("m3u8 地址已复制")}
+  if(kind==="del"){if(!confirm("删除「"+v.filename+"」及其切片？"))return;
+    await api("/api/v1/videos/"+v.id,{method:"DELETE"});toast("已删除");load()}
+}
+let hls=null;
+function play(v,autoplay){
+  currentId=v.id;history.replaceState(null,"","?v="+v.id);
+  $("#nowName").textContent=v.filename;
+  $("#nowBadge").innerHTML=`<span class="dot ready"></span>已就绪`;
+  $("#m3u8").value=v.m3u8_url||"";
+  const video=$("#player");
+  if(hls){hls.destroy();hls=null}
+  if(video.canPlayType("application/vnd.apple.mpegurl")){video.src=v.m3u8_url}
+  else if(window.Hls&&Hls.isSupported()){hls=new Hls();hls.loadSource(v.m3u8_url);hls.attachMedia(video)}
+  if(autoplay)video.play().catch(()=>{});
+}
+$("#copyBtn").onclick=async()=>{if(!$("#m3u8").value)return;
+  await navigator.clipboard.writeText($("#m3u8").value);toast("m3u8 地址已复制")};
+const drop=$("#drop"),fileInput=$("#file");
+drop.onclick=()=>fileInput.click();
+drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();fileInput.click()}};
+["dragover","dragenter"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("over")}));
+["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("over")}));
+drop.addEventListener("drop",e=>{const f=e.dataTransfer.files[0];if(f)upload(f)});
+fileInput.onchange=()=>{if(fileInput.files[0])upload(fileInput.files[0]);fileInput.value=""};
+async function upload(file){
+  const state=$("#uploadState");state.textContent="上传中："+file.name+" …";
+  const fd=new FormData();fd.append("file",file);
+  try{
+    const v=await api("/api/v1/videos",{method:"POST",body:fd});
+    state.textContent="已受理，后台转码中（ID "+v.id+"）";
+    currentId=v.id;await load();watch(v.id);
+  }catch(e){state.textContent="上传失败："+e.message}
+}
+function watch(id){
+  const es=new EventSource("/api/v1/videos/"+id+"/events");
+  es.onmessage=async e=>{
+    const v=JSON.parse(e.data);
+    const i=videos.findIndex(x=>x.id===id);
+    if(i>=0)videos[i]=v;render();
+    if(v.status==="ready"){es.close();toast("转码完成，可以播放了");
+      $("#uploadState").textContent="转码完成";play(v,false);load()}
+    if(v.status==="failed"){es.close();toast("转码失败："+(v.error||"未知错误"));load()}
+  };
+  es.onerror=()=>{es.close();load()};
+}
+load().then(()=>{videos.filter(v=>v.status==="pending"||v.status==="processing")
+  .forEach(v=>watch(v.id))});
+</script>
+</body>
+</html>
