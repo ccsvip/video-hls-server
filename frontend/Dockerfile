@@ -13,5 +13,7 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 # 运行时注入 API 基址：启动时按 API_BASE_URL 重写 config.js，无需重建镜像
 COPY docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
-RUN chmod +x /docker-entrypoint.d/40-runtime-config.sh
+# Windows 检出可能带 CRLF，Alpine 会把 shebang 解析成 /bin/sh\r 并报 not found
+RUN sed -i 's/\r$//' /docker-entrypoint.d/40-runtime-config.sh \
+ && chmod +x /docker-entrypoint.d/40-runtime-config.sh
 EXPOSE 80
