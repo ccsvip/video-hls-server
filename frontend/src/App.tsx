@@ -5,6 +5,9 @@ import { API_BASE, deleteVideo, healthz, listVideos, uploadVideo, type Video } f
 const STATUS_LABEL: Record<Video['status'], string> = {
   pending: '排队中', processing: '转码中', ready: '可播放', failed: '失败',
 };
+const STATUS_LABEL_EN: Record<Video['status'], string> = {
+  pending: 'Queued', processing: 'Processing', ready: 'Ready', failed: 'Failed',
+};
 
 function fmtSize(n: number) {
   if (!n) return '—';
@@ -39,8 +42,9 @@ function Player({ video }: { video: Video | null }) {
   if (!video) {
     return (
       <div className="stage stage-empty">
-        <p className="stage-title">把视频拖进来，拿到一条能播的流</p>
-        <p className="stage-sub">上传后异步转码切片，完成后生成 HLS m3u8 地址，可在任意播放器中使用。</p>
+        <span className="play-badge" aria-hidden>▶</span>
+        <p className="stage-title">Drop a video in, get a playable stream</p>
+        <p className="stage-sub">异步转码为自适应 HLS m3u8 流，即时预览与分享</p>
       </div>
     );
   }
@@ -72,6 +76,7 @@ export default function App() {
     () => new URLSearchParams(location.search).get('v'));
   const [dragging, setDragging] = useState(false);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [uploadName, setUploadName] = useState('');
   const [error, setError] = useState('');
   const [online, setOnline] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
@@ -102,6 +107,7 @@ export default function App() {
     const file = files?.[0];
     if (!file) return;
     setError('');
+    setUploadName(file.name);
     setUploadPct(0);
     try {
       const video = await uploadVideo(file, setUploadPct);
@@ -133,67 +139,89 @@ export default function App() {
       <header className="masthead">
         <div className="brand">Stream<em>Forge</em></div>
         <div className="masthead-meta">
-          <span className={`dot ${online ? 'on' : 'off'}`} aria-hidden />
-          {online === null ? '连接中' : online ? 'API 在线' : 'API 未连接'}
-          <a href={`${API_BASE}/docs`} target="_blank" rel="noreferrer">接口文档</a>
+          <a href={`${API_BASE}/docs`} target="_blank" rel="noreferrer">API Docs</a>
+          <span className="status-pill">
+            <span className={`dot ${online ? 'on' : 'off'}`} aria-hidden />
+            {online === null ? '连接中' : online ? 'API：Online' : 'API 未连接'}
+          </span>
         </div>
       </header>
 
       <main>
-        <section className="hero">
-          <h1>上传视频，<br />输出一条 m3u8 流。</h1>
-          <p>FastAPI 异步转码，Redis 队列调度，ffmpeg 切片。前端只通过 REST API 与后端通信。</p>
-        </section>
-
-        <Player video={selected} />
-
-        {selected?.status === 'ready' && (
-          <div className="stream-row">
-            <code>{selected.m3u8_url}</code>
-            <button className="btn" onClick={copyM3u8}>{copied ? '已复制' : '复制 m3u8'}</button>
-          </div>
-        )}
-
-        <section
-          className={`dropzone ${dragging ? 'dragging' : ''}`}
-          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => { e.preventDefault(); setDragging(false); handleFiles(e.dataTransfer.files); }}
-        >
-          <input ref={fileRef} type="file" accept="video/*,.mkv,.flv,.ts" hidden
-                 onChange={(e) => handleFiles(e.target.files)} />
-          <button className="btn btn-primary" onClick={() => fileRef.current?.click()}
-                  disabled={uploadPct !== null}>
-            {uploadPct !== null ? `上传中 ${uploadPct}%` : '选择视频上传'}
-          </button>
-          <span>或把文件拖到这里 · 支持 mp4 / mkv / mov / webm 等</span>
-          {uploadPct !== null && (
-            <div className="bar" role="progressbar" aria-valuenow={uploadPct} aria-valuemin={0} aria-valuemax={100}>
-              <span style={{ width: `${uploadPct}%` }} />
+        <section className="workbench">
+          <section
+            className={`upload-panel ${dragging ? 'dragging' : ''}`}
+            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => { e.preventDefault(); setDragging(false); handleFiles(e.dataTransfer.files); }}
+          >
+            <div className="dropzone">
+              <input ref={fileRef} type="file" accept="video/*,.mkv,.flv,.ts" hidden
+                     onChange={(e) => handleFiles(e.target.files)} />
+              <span className="upload-icon" aria-hidden>⇪</span>
+              <button className="btn btn-primary" onClick={() => fileRef.current?.click()}
+                      disabled={uploadPct !== null}>
+                {uploadPct !== null ? `上传中 ${uploadPct}%` : '上传视频 · Select video to upload'}
+              </button>
+              <span className="dropzone-hint">拖拽视频文件到此处，或点击选择</span>
+              <span className="dropzone-formats">mp4&nbsp;&nbsp;/&nbsp;&nbsp;mkv&nbsp;&nbsp;/&nbsp;&nbsp;mov&nbsp;&nbsp;/&nbsp;&nbsp;webm</span>
             </div>
-          )}
-          {error && <p className="error" role="alert">{error}</p>}
+            {uploadPct !== null && (
+              <div className="upload-progress">
+                <div className="upload-progress-meta">
+                  <span className="upload-progress-name">{uploadName} · {uploadPct}%</span>
+                  <span className="upload-progress-state">Uploading</span>
+                </div>
+                <div className="bar bar-wide" role="progressbar" aria-valuenow={uploadPct} aria-valuemin={0} aria-valuemax={100}>
+                  <span style={{ width: `${uploadPct}%` }} />
+                </div>
+              </div>
+            )}
+            {error && <p className="error" role="alert">{error}</p>}
+          </section>
+
+          <div className="player-panel">
+            <Player video={selected} />
+            <div className="stream-row">
+              <svg className="stream-link-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+              {selected?.status === 'ready' && selected.m3u8_url ? (
+                <>
+                  <code>{selected.m3u8_url}</code>
+                  <button className="btn btn-copy" onClick={copyM3u8}>{copied ? '已复制' : '复制 m3u8'}</button>
+                </>
+              ) : (
+                <code className="stream-placeholder">选择一个可播放的视频后，这里会显示 m3u8 地址</code>
+              )}
+            </div>
+          </div>
         </section>
 
         <section className="library">
-          <h2>视频库</h2>
+          <div className="library-head">
+            <h2>视频库 · Video Library</h2>
+            <span className="library-count">{videos.length} ITEMS</span>
+          </div>
           {videos.length === 0 ? (
             <p className="muted">{online === false ? `连不上后端 API（${API_BASE}），请确认后端已启动。` : '还没有视频，上传第一个吧。'}</p>
           ) : (
-            <ul>
+            <ul className="library-grid">
               {videos.map((v) => (
-                <li key={v.id} className={v.id === selectedId ? 'active' : ''}>
-                  <button className="row-main" onClick={() => setSelectedId(v.id)}>
+                <li key={v.id} className={`video-card ${v.id === selectedId ? 'active' : ''}`}>
+                  <button className="card-main" onClick={() => setSelectedId(v.id)}>
                     <span className="row-name">{v.filename}</span>
-                    <span className="row-meta">
-                      {fmtSize(v.size_bytes)} · {fmtDuration(v.duration_seconds)} · {STATUS_LABEL[v.status]}
-                      {v.status === 'processing' && ` ${Math.round(v.progress || 0)}%`}
-                    </span>
+                    <span className="row-meta">{fmtSize(v.size_bytes)} · {fmtDuration(v.duration_seconds)}</span>
                     {(v.status === 'pending' || v.status === 'processing') && (
-                      <span className="bar bar-sm"><span style={{ width: `${v.progress || 0}%` }} /></span>
+                      <span className="bar bar-wide bar-card"><span style={{ width: `${v.progress || 0}%` }} /></span>
                     )}
                   </button>
-                  <button className="btn btn-ghost" onClick={() => remove(v)} aria-label={`删除 ${v.filename}`}>删除</button>
+                  <div className="card-foot">
+                    <span className={`chip chip-${v.status}`}>
+                      <span className="chip-dot" aria-hidden />
+                      {STATUS_LABEL[v.status]} ({STATUS_LABEL_EN[v.status]})
+                      {v.status === 'processing' && ` ${Math.round(v.progress || 0)}%`}
+                    </span>
+                    <button className="btn-delete" onClick={() => remove(v)} aria-label={`删除 ${v.filename}`}>删除</button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -201,7 +229,10 @@ export default function App() {
         </section>
       </main>
 
-      <footer>StreamForge · 前后端分离：React 前端 + FastAPI REST API + Redis/arq + ffmpeg</footer>
+      <footer>
+        <span>React + FastAPI + Redis + ffmpeg</span>
+        <a href={`${API_BASE}/docs`} target="_blank" rel="noreferrer">API Docs</a>
+      </footer>
     </div>
   );
 }
