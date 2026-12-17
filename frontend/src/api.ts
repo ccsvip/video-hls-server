@@ -5,8 +5,10 @@ declare global {
   }
 }
 
+// 基址为空表示同源：由前端 nginx（或 vite dev 代理）把 /api、/streams 转发给后端，
+// 这样局域网内用前端所在机器的 IP 打开页面即可完整使用，不再写死 localhost。
 export const API_BASE =
-  (window.__CONFIG__?.API_BASE_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
+  (window.__CONFIG__?.API_BASE_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 export type VideoStatus = 'pending' | 'processing' | 'ready' | 'failed';
 

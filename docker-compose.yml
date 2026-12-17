@@ -18,7 +18,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       DATA_DIR: /app/data
     ports:
-      - "${PORT:-8000}:${PORT:-8000}"
+      - "0.0.0.0:${PORT:-8000}:${PORT:-8000}"
     volumes:
       - ./data:/app/data
     depends_on:
@@ -49,12 +49,14 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+        # 默认空 = 同源模式：前端 nginx 把 /api、/streams 反代到 api 服务，
+        # 局域网用前端机器 IP 打开即可用；需要直连独立后端时再在 .env 里填绝对地址
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
     environment:
       # 运行时注入 API 基址，改 .env 后重启容器即可，无需重建镜像
-      API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+      API_BASE_URL: ${VITE_API_BASE_URL:-}
     ports:
-      - "${FRONTEND_PORT:-8080}:80"
+      - "0.0.0.0:${FRONTEND_PORT:-8080}:80"
     depends_on:
       - api
     restart: unless-stopped
